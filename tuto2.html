@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tuto FastAPI + PostgreSQL + SQLAlchemy</title>
+<style>
+body { font-family: Arial, sans-serif; line-height: 1.6; padding: 20px; background: #f7f7f7; }
+h1, h2, h3 { color: #2c3e50; }
+pre { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 8px; overflow-x: auto; position: relative; }
+button.copy-btn { position: absolute; top: 10px; right: 10px; background: #3498db; color: #fff; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
+button.copy-btn:hover { background: #2980b9; }
+code { color: #e67e22; }
+.container { max-width: 1200px; margin: auto; }
+.section { margin-bottom: 40px; padding: 20px; background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+</style>
+<script>
+function copyCode(button) {
+  const code = button.nextElementSibling;
+  navigator.clipboard.writeText(code.innerText).then(() => {
+    button.innerText = "Copié !";
+    setTimeout(() => { button.innerText = "Copier le code"; }, 1500);
+  });
+}
+</script>
+</head>
+<body>
+<div class="container">
+<h1>Tuto détaillé : FastAPI + PostgreSQL + SQLAlchemy avec Docker</h1>
+
+<div class="section">
+<h2>1️⃣ Préparer l’environnement Docker</h2>
+<p>Vérifier que Docker fonctionne et que PostgreSQL est prêt :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+docker compose up -d
+docker compose ps
+</pre>
+<p>Explications :</p>
+<ul>
+<li><code>docker compose up -d</code> → démarre tous les services en arrière-plan.</li>
+<li><code>docker compose ps</code> → affiche l’état des conteneurs.</li>
+</ul>
+
+<p>Vérifier les logs du service PostgreSQL :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+docker compose logs -f db
+</pre>
+<ul>
+<li>Tu dois voir : <code>database system is ready to accept connections</code></li>
+</ul>
+</div>
+
+<div class="section">
+<h2>2️⃣ Installer SQLAlchemy et psycopg2</h2>
+<p>Entrer dans le conteneur backend :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+docker compose exec backend bash
+</pre>
+<p>Installer les packages :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+pip install sqlalchemy psycopg2-binary
+</pre>
+<p>Explications :</p>
+<ul>
+<li><code>sqlalchemy</code> → ORM pour manipuler la base avec des objets Python.</li>
+<li><code>psycopg2-binary</code> → driver PostgreSQL pour Python.</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>3️⃣ Configurer la base de données</h2>
+<p>Créer <code>database.py</code> :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+
+DATABASE_URL = "postgresql://myuser:mypassword@db:5432/mydatabase"
+
+engine = create_engine(DATABASE_URL)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+</pre>
+<p>Explications :</p>
+<ul>
+<li><code>engine</code> → gère la connexion et les requêtes.</li>
+<li><code>SessionLocal</code> → crée une session pour chaque requête.</li>
+<li><code>Base</code> → classe parent pour tous les modèles.</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>4️⃣ Créer un modèle SQLAlchemy</h2>
+<p>Fichier <code>models.py</code> :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+from sqlalchemy import Column, Integer, String
+from database import Base
+
+class Person(Base):
+    __tablename__ = "persons"
+    id = Column(Integer, primary_key=True, index=True)
+    first_name = Column(String, index=True)
+    last_name = Column(String, index=True)
+</pre>
+<p>Explications :</p>
+<ul>
+<li>Déclare une table <code>persons</code> avec 3 colonnes.</li>
+<li><code>id</code> → clé primaire.</li>
+<li><code>first_name</code> et <code>last_name</code> → colonnes indexées pour recherche rapide.</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>5️⃣ Créer la table dans PostgreSQL</h2>
+<p>Script <code>create_db.py</code> :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+from database import Base, engine
+from models import Person
+
+Base.metadata.create_all(bind=engine)
+print("Tables créées avec succès !")
+</pre>
+<p>Lancer le script :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+python create_db.py
+</pre>
+<p>Vérifier dans Navicat : la table <code>persons</code> doit apparaître.</p>
+</div>
+
+<div class="section">
+<h2>6️⃣ Créer le backend FastAPI</h2>
+<p>Fichier <code>main.py</code> :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+from fastapi import FastAPI, Depends
+from sqlalchemy.orm import Session
+from database import SessionLocal
+from models import Person
+
+app = FastAPI()
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+@app.post("/person/")
+def create_person(first_name: str, last_name: str, db: Session = Depends(get_db)):
+    new_person = Person(first_name=first_name, last_name=last_name)
+    db.add(new_person)
+    db.commit()
+    db.refresh(new_person)
+    return new_person
+
+@app.get("/persons/")
+def read_persons(db: Session = Depends(get_db)):
+    return db.query(Person).all()
+</pre>
+<p>Explications :</p>
+<ul>
+<li><code>Depends(get_db)</code> → injecte une session SQLAlchemy pour chaque requête.</li>
+<li><code>db.add()</code> et <code>db.commit()</code> → insèrent les données dans la base.</li>
+<li><code>db.query().all()</code> → récupère toutes les lignes de la table.</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>7️⃣ Tester le backend</h2>
+<p>Lancer FastAPI :</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+</pre>
+<p>Tester :</p>
+<ul>
+<li>GET <code>http://localhost:8000/persons/</code> → liste des personnes.</li>
+<li>POST <code>http://localhost:8000/person/</code> avec JSON :</li>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copier le code</button>
+{
+  "first_name": "Mehdi",
+  "last_name": "Ben Rejeb"
+}
+</pre>
+<li>Vérifier que la réponse contient l’ID et les noms.</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>8️⃣ Vérifier dans Navicat</h2>
+<ul>
+<li>Host : <code>127.0.0.1</code></li>
+<li>Port : <code>5432</code></li>
+<li>User / Password : ceux du <code>docker-compose.yml</code></li>
+<li>Database : <code>mydatabase</code></li>
+<li>Tu dois voir la table <code>persons</code> et les données créées via FastAPI.</li>
+</ul>
+</div>
+
+</div>
+</body>
+</html>
